@@ -49,6 +49,8 @@ class MailTestClass extends Mail
  **/
 class MailTest extends \PHPUnit\Framework\TestCase
 {
+    private MailTestClass $mail;
+
     // {{{ setUp()
     public function setUp():void
     {
