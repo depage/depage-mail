@@ -44,8 +44,14 @@ class MailTestClass extends Mail
 }
 // }}}
 
+// {{{ MailTest
 /**
- * General tests for the input class.
+ * General tests for the mail class.
+ *
+ * The tests that look at the generated eml need the mailparse extension to
+ * parse it back. Mail.php itself does not use mailparse, so the suite is
+ * split: the tests that only build a mail always run, the ones that parse
+ * the result skip themselves when the extension is missing.
  **/
 class MailTest extends \PHPUnit\Framework\TestCase
 {
@@ -55,6 +61,20 @@ class MailTest extends \PHPUnit\Framework\TestCase
     public function setUp():void
     {
         $this->mail     = new MailTestClass("sender@domain.com");
+    }
+    // }}}
+    // {{{ requireMailparse()
+    /**
+     * @brief requireMailparse
+     *
+     * skips the test when the mailparse extension is not installed, so that
+     * a missing extension does not turn into a failing suite
+     **/
+    protected function requireMailparse(): void
+    {
+        if (!extension_loaded('mailparse')) {
+            $this->markTestSkipped('the mailparse extension is not installed');
+        }
     }
     // }}}
 
@@ -125,6 +145,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testCC()
     public function testCC()
     {
+        $this->requireMailparse();
+
         $this->mail->setCC("cc@domain.com");
 
         $parts = $this->parseMailParts($this->mail->getEml());
@@ -136,6 +158,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testBCC()
     public function testBCC()
     {
+        $this->requireMailparse();
+
         $this->mail->setBCC("bcc@domain.com");
 
         $parts = $this->parseMailParts($this->mail->getEml());
@@ -147,6 +171,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testReplyTo()
     public function testReplyTo()
     {
+        $this->requireMailparse();
+
         $this->mail->setReplyTo("reply@domain.com");
 
         $parts = $this->parseMailParts($this->mail->getEml());
@@ -158,6 +184,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testListUnsubscribe()
     public function testListUnsubscribe()
     {
+        $this->requireMailparse();
+
         $this->mail->setListUnsubscribe("<mailto:unsubscribe@domain.com?subject=unsubscribe>");
 
         $parts = $this->parseMailParts($this->mail->getEml());
@@ -169,6 +197,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testPlainText()
     public function testPlainText()
     {
+        $this->requireMailparse();
+
         $this->mail->setText("This is the text with a text line longer than the maximum text width of 75 characters\nSpecial Chars: äöüß");
 
         $body = $this->getBodyForPart($this->mail->getEml(), '1');
@@ -179,6 +209,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testHtmlText
     public function testHtmlText()
     {
+        $this->requireMailparse();
+
         $this->mail->setHtmlText("<p>This is the text with a text line longer than the maximum text width of 75 characters</p>\n<p>Special Chars: äöüß</p>");
 
         $eml = $this->mail->getEml();
@@ -197,6 +229,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testAttachString
     public function testAttachString()
     {
+        $this->requireMailparse();
+
         $this->mail->attachStr("Special Chars: äöüß", "text/plain");
 
         $eml = $this->mail->getEml();
@@ -211,6 +245,8 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testAttachFile
     public function testAttachFile()
     {
+        $this->requireMailparse();
+
         $filename = __FILE__;
 
         $this->mail->attachFile($filename);
