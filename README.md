@@ -1,36 +1,141 @@
-depage-mail / simple mail generator and sender
-=======================================================
+# depage-mail
 
-depage-mail is a small simple mail generator and sender and a more convenient
-wrapper for the mail() function, when something bigger is unnecessary or not
-required.
+**A small mail generator and sender.**
 
-[![Latest Stable Version](https://poser.pugx.org/depage/mail/v/stable.png)](https://packagist.org/packages/depage/mail) [![Build Status](https://travis-ci.org/depage/depage-mail.png?branch=master)](https://travis-ci.org/depage/depage-mail)
+depage-mail builds a MIME message and hands it to `mail()`. It is what you use
+when a full smtp client is more than the job needs: set the fields, chain the
+calls, and send.
 
+## Features
 
-Features
---------
+- **Chaining.** Every setter returns the mail, so a message is one expression.
+- **Html and plain text.** `setHtmlText()` generates the plain text part from
+  the html, so the message is readable in every client.
+- **Attachments from a file or from a string.**
+- **A tracker image.** `setTrackerImage()` appends a one pixel image before the
+  closing `</body>`, which is what an open tracking needs.
+- **Recipients are flexible.** A string, an array, or comma separated
+  addresses; a display name is fine too.
+- **`getEml()` and `getBody()`.** The whole message can be looked at before it
+  goes out, which is what a test needs.
+- **`sendLater()`.** Queues one subtask per recipient in a
+  [depage/tasks](https://github.com/depage/depage-tasks) task, so a mail to a
+  thousand addresses does not hold the request.
 
-- simple to use
-- may be used to send plain and html-text
-- generates plain-text based on html-text
-- simplifies attaching files
-- unit tested
+## Requirements
 
+- **PHP >= 8.3** with the `mbstring` extension
 
-Prerequisites
--------------
+`depage/tasks` is suggested, for `sendLater()`.
 
-- PHP >= 5.3
+## Installation
 
-For more information
---------------------
+```sh
+composer require depage/mail
+```
 
-- You can fork us at:
-  <http://github.com/depage/depage-mail/>
+## Usage
 
-License (dual)
---------------
+A plain text mail:
 
-- GPL2: <http://www.gnu.org/licenses/gpl-2.0.html>
-- MIT: <http://www.opensource.org/licenses/mit-license.php>
+```php
+use Depage\Mail\Mail;
+
+$mail = new Mail('from@example.com');
+
+$mail
+    ->setSubject('Hello')
+    ->setRecipients('to@example.com')
+    ->setText('plain text');
+
+$success = $mail->send();
+```
+
+An html mail. The plain text part is generated from the html:
+
+```php
+$mail
+    ->setSubject('Hello')
+    ->setRecipients(['a@example.com', 'b@example.com'])
+    ->setCC('cc@example.com')
+    ->setHtmlText('<html><body><p>Dear friend,</p></body></html>');
+
+$mail->send();
+```
+
+Recipients can be given three ways, and all of them can be mixed:
+
+```php
+$mail->setRecipients('to@example.com');
+$mail->setRecipients(['a@example.com', 'b@example.com']);
+$mail->setRecipients('a@example.com, b@example.com');
+$mail->setRecipients('Frank <frank@example.com>');
+```
+
+Attachments:
+
+```php
+$mail->attachFile('/path/to/report.pdf', 'application/pdf');
+$mail->attachStr($contents, 'text/plain', 'notes.txt');
+```
+
+`attachFile()` takes the name of the attachment from the file. The mimetype of
+`attachFile()` defaults to `application/octet_stream`.
+
+### The tracker image
+
+```php
+$mail->setHtmlText('<html><body><p>hi</p></body></html>');
+$mail->setTrackerImage('https://example.com/open/abc.png');
+```
+
+The image is appended before the closing `</body>`, so the html needs one.
+`getTracker()` returns the markup on its own.
+
+### Looking at the message
+
+```php
+echo $mail->getSubject();
+echo $mail->getRecipients();
+echo $mail->getHeaders();
+echo $mail->getBody();
+echo $mail->getEml();          // the whole message, headers included
+```
+
+The subject is encoded, so an umlaut comes back as `=?UTF-8?B?...?=`.
+
+### Sending later
+
+```php
+use Depage\Tasks\Task;
+
+$task = Task::loadOrCreate($pdo, 'send-newsletter');
+
+$mail->sendLater($task, 'a@example.com');
+```
+
+One subtask per recipient is added to the task, each of them sending to a
+single address.
+
+### Other headers
+
+```php
+$mail->setReplyTo('reply@example.com');
+$mail->setReturnPath('bounce@example.com');
+$mail->setBCC('bcc@example.com');
+$mail->setListUnsubscribe('<mailto:unsubscribe@example.com>');
+```
+
+## Development
+
+```sh
+make test       # run the PHPUnit test suite
+make cs         # check the code style
+make compat     # check the PHP version compatibility
+make doc        # generate the API documentation
+```
+
+## License (dual)
+
+- GPL-2.0: <https://www.gnu.org/licenses/gpl-2.0.html>
+- MIT: <https://opensource.org/licenses/MIT>
