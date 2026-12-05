@@ -7,10 +7,10 @@
         "email"
     ],
     "require": {
-        "php": " >= 7.2"
+        "php": ">=8.3"
     },
     "require-dev": {
-        "phpunit/phpunit": "*",
+        "phpunit/phpunit": "^12.5",
         "ext-mailparse": "*"
     },
     "autoload": {
