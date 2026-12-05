@@ -10,11 +10,21 @@ doc:
 test: vendor/bin/phpunit
 	vendor/bin/phpunit --configuration Tests/PhpUnit.xml Tests/
 
+# PHP version compatibility checks
+compat: vendor/bin/phpcs
+	vendor/bin/phpcs
+
+# code style, check only (use `vendor/bin/php-cs-fixer fix` to apply)
+cs: vendor/bin/php-cs-fixer
+	vendor/bin/php-cs-fixer check --diff
+
 vendor/bin/phpunit: composer.json
 	composer install
+
+vendor/bin/phpcs vendor/bin/php-cs-fixer: vendor/bin/phpunit
 
 clean:
 	$(RM) Docs/depage-docu/ Docs/html/
 	$(RM) vendor .phpunit.cache Tests/phpunit
 
-.PHONY: all test clean doc
+.PHONY: all test clean doc compat cs
