@@ -27,6 +27,9 @@
     "autoload": {
         "psr-4": { "Depage\\Mail\\": "" }
     },
+    "suggest": {
+        "depage/tasks": "Needed by sendLater(), which queues the mail as a background task"
+    },
     "support": {
         "email": "info@depage.net",
         "source": "https://github.com/depage/depage-mail",
