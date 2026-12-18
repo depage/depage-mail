@@ -52,6 +52,9 @@ class MailTestClass extends Mail
  * parse it back. Mail.php itself does not use mailparse, so the suite is
  * split: the tests that only build a mail always run, the ones that parse
  * the result skip themselves when the extension is missing.
+ *
+ * Additionally, structural tests (MIME type, boundaries, part content) are
+ * verified via simple string/regex checks that work without mailparse.
  **/
 class MailTest extends \PHPUnit\Framework\TestCase
 {
@@ -115,6 +118,76 @@ class MailTest extends \PHPUnit\Framework\TestCase
     }
     // }}}
 
+    // {{{ getBoundary()
+    /**
+     * @brief Extracts the boundary from the Content-Type header
+     **/
+    protected function getBoundary($eml): string
+    {
+        if (preg_match('/boundary="([^"]+)"/', $eml, $m)) {
+            return $m[1];
+        }
+        return '';
+    }
+    // }}}
+    // {{{ extractPartBody()
+    /**
+     * @brief Extracts the body of a MIME part by its Content-Type, without mailparse
+     *
+     * Returns the decoded body of the first part matching the given content type.
+     **/
+    protected function extractPartBody($eml, string $contentType): ?string
+    {
+        $boundary = $this->getBoundary($eml);
+        if ($boundary === '') {
+            return null;
+        }
+
+        // Split body by boundary
+        $bodyStart = strpos($eml, "\n\n");
+        if ($bodyStart === false) {
+            return null;
+        }
+        $body = substr($eml, $bodyStart + 2);
+
+        $parts = explode("--$boundary", $body);
+
+        foreach ($parts as $part) {
+            $part = ltrim($part, "\r\n");
+            // Skip preamble (before first boundary) and closing boundary
+            if ($part === '' || strpos($part, '--') === 0) {
+                continue;
+            }
+            // Skip preamble text (first part before any Content- header)
+            if (stripos($part, 'Content-') !== 0 && stripos($part, 'content-') !== 0) {
+                continue;
+            }
+
+            // Split headers from body
+            $headerEnd = strpos($part, "\n\n");
+            if ($headerEnd === false) {
+                continue;
+            }
+
+            $headers = substr($part, 0, $headerEnd);
+            $partBody = substr($part, $headerEnd + 2);
+
+            // Remove trailing boundary marker
+            $partBody = preg_replace('/\r?\n--$\r?\n/', '', $partBody);
+
+            if (stripos($headers, $contentType) !== false) {
+                // Decode quoted-printable if needed
+                if (stripos($headers, 'quoted-printable') !== false) {
+                    $partBody = quoted_printable_decode($partBody);
+                }
+                return $partBody;
+            }
+        }
+
+        return null;
+    }
+    // }}}
+
     // {{{ testSubject()
     public function testSubject()
     {
@@ -145,85 +218,118 @@ class MailTest extends \PHPUnit\Framework\TestCase
     // {{{ testCC()
     public function testCC()
     {
-        $this->requireMailparse();
-
         $this->mail->setCC("cc@domain.com");
 
-        $parts = $this->parseMailParts($this->mail->getEml());
-
         $this->assertMatchesRegularExpression("/^CC: cc@domain.com$/m", $this->mail->getHeaders());
+
+        $this->requireMailparse();
+        $parts = $this->parseMailParts($this->mail->getEml());
         $this->assertEquals("cc@domain.com", $parts[1]['headers']['cc']);
     }
     // }}}
     // {{{ testBCC()
     public function testBCC()
     {
-        $this->requireMailparse();
-
         $this->mail->setBCC("bcc@domain.com");
 
-        $parts = $this->parseMailParts($this->mail->getEml());
-
         $this->assertMatchesRegularExpression("/^BCC: bcc@domain.com$/m", $this->mail->getHeaders());
+
+        $this->requireMailparse();
+        $parts = $this->parseMailParts($this->mail->getEml());
         $this->assertEquals("bcc@domain.com", $parts[1]['headers']['bcc']);
     }
     // }}}
     // {{{ testReplyTo()
     public function testReplyTo()
     {
-        $this->requireMailparse();
-
         $this->mail->setReplyTo("reply@domain.com");
 
-        $parts = $this->parseMailParts($this->mail->getEml());
-
         $this->assertMatchesRegularExpression("/^Reply-To: reply@domain.com$/m", $this->mail->getHeaders());
+
+        $this->requireMailparse();
+        $parts = $this->parseMailParts($this->mail->getEml());
         $this->assertEquals("reply@domain.com", $parts[1]['headers']['reply-to']);
     }
     // }}}
     // {{{ testListUnsubscribe()
     public function testListUnsubscribe()
     {
-        $this->requireMailparse();
-
         $this->mail->setListUnsubscribe("<mailto:unsubscribe@domain.com?subject=unsubscribe>");
 
-        $parts = $this->parseMailParts($this->mail->getEml());
-
         $this->assertMatchesRegularExpression("/^List-Unsubscribe: <mailto:unsubscribe@domain.com\?subject=unsubscribe>$/m", $this->mail->getHeaders());
+
+        $this->requireMailparse();
+        $parts = $this->parseMailParts($this->mail->getEml());
         $this->assertEquals("<mailto:unsubscribe@domain.com?subject=unsubscribe>", $parts[1]['headers']['list-unsubscribe']);
     }
     // }}}
     // {{{ testPlainText()
     public function testPlainText()
     {
-        $this->requireMailparse();
-
         $this->mail->setText("This is the text with a text line longer than the maximum text width of 75 characters\nSpecial Chars: äöüß");
 
-        $body = $this->getBodyForPart($this->mail->getEml(), '1');
+        $eml = $this->mail->getEml();
 
-        $this->assertEquals("This is the text with a text line longer than the maximum text width of 75\ncharacters\nSpecial Chars: äöüß\n", $body);
+        // Text-only email: no multipart, no boundary
+        $this->assertStringContainsString("Content-type: text/plain", $eml);
+        $this->assertStringContainsString("quoted-printable", $eml);
+        $this->assertStringNotContainsString("multipart", $eml);
+
+        // The body should be the quoted-printable encoded text
+        $bodyStart = strpos($eml, "\n\n");
+        $body = substr($eml, $bodyStart + 2);
+        $decoded = quoted_printable_decode($body);
+        $this->assertEquals("This is the text with a text line longer than the maximum text width of 75\ncharacters\nSpecial Chars: äöüß", rtrim($decoded));
+
+        $this->requireMailparse();
+        $mailBody = $this->getBodyForPart($eml, '1');
+        $this->assertEquals("This is the text with a text line longer than the maximum text width of 75\ncharacters\nSpecial Chars: äöüß\n", $mailBody);
     }
     // }}}
     // {{{ testHtmlText
     public function testHtmlText()
     {
-        $this->requireMailparse();
-
         $this->mail->setHtmlText("<p>This is the text with a text line longer than the maximum text width of 75 characters</p>\n<p>Special Chars: äöüß</p>");
 
         $eml = $this->mail->getEml();
+        $boundary = $this->getBoundary($eml);
+
+        // Verify flat multipart/alternative structure (no nested multipart/mixed)
+        $this->assertStringContainsString("multipart/alternative", $eml);
+        $this->assertStringNotContainsString("multipart/mixed", $eml);
+
+        // Verify both parts are present
+        $this->assertStringContainsString("text/plain", $eml);
+        $this->assertStringContainsString("text/html", $eml);
+
+        // Extract and verify parts
+        $plainText = $this->extractPartBody($eml, "text/plain");
+        $htmlText = $this->extractPartBody($eml, "text/html");
+
+        $this->assertNotNull($plainText);
+        $this->assertNotNull($htmlText);
+        $this->assertEquals("This is the text with a text line longer than the maximum text width of 75\ncharacters\nSpecial Chars: äöüß\n", rtrim($plainText, "\n") . "\n");
+        $this->assertEquals("<p>This is the text with a text line longer than the maximum text width of\n75 characters</p>\n<p>Special Chars: äöüß</p>", rtrim($htmlText, "\n"));
+
+        // Verify boundary does not end with = (QP soft-break fix)
+        $this->assertStringNotContainsString("=\r\n--$boundary", $eml);
+        $this->assertDoesNotMatchRegularExpression('/--' . preg_quote($boundary, '/') . "=\r?\n/", $eml);
+
+        $this->requireMailparse();
         $parts = $this->parseMailParts($eml);
 
-        $plainText = $this->getBodyForPart($eml, '1.1.1');
-        $htmlText = $this->getBodyForPart($eml, '1.1.2');
+        // With flat multipart/alternative:
+        //   part 1   = multipart/alternative container
+        //   part 1.1 = text/plain
+        //   part 1.2 = text/html
+        $mailPlain = $this->getBodyForPart($eml, '1.1');
+        $mailHtml = $this->getBodyForPart($eml, '1.2');
 
-        $this->assertEquals("text/plain; charset=\"UTF-8\"", $parts['1.1.1']['headers']['content-type']);
-        $this->assertEquals("This is the text with a text line longer than the maximum text width of 75\ncharacters\nSpecial Chars: äöüß\n", $plainText);
+        $this->assertEquals("text/plain; charset=\"UTF-8\"", $parts['1.1']['headers']['content-type']);
+        $this->assertEquals("This is the text with a text line longer than the maximum text width of 75\ncharacters\nSpecial Chars: äöüß\n", $mailPlain);
 
-        $this->assertEquals("text/html; charset=\"UTF-8\"", $parts['1.1.2']['headers']['content-type']);
-        $this->assertEquals("<p>This is the text with a text line longer than the maximum text width of\n75 characters</p>\n<p>Special Chars: äöüß</p>", $htmlText);
+        $this->assertEquals("text/html; charset=\"UTF-8\"", $parts['1.2']['headers']['content-type']);
+        $this->assertEquals("<p>This is the text with a text line longer than the maximum text width of\n75 characters</p>\n<p>Special Chars: äöüß</p>", $mailHtml);
     }
     // }}}
     // {{{ testAttachString
@@ -259,6 +365,29 @@ class MailTest extends \PHPUnit\Framework\TestCase
         $this->assertEquals("application/octet_stream", $parts['1.2']['headers']['content-type']);
         $this->assertEquals("attachement; filename=\"" . basename($filename) . "\"", $parts['1.2']['headers']['content-disposition']);
         $this->assertStringEqualsFile($filename, $attachment);
+    }
+    // }}}
+    // {{{ testBoundaryNoTrailingEquals()
+    /**
+     * @brief Verify that boundaries do not end with =
+     *
+     * A trailing = on a boundary line creates a quoted-printable soft line
+     * break (=\r\n), which can cause mail relays to corrupt the MIME structure.
+     * Only applies to multipart emails (with HTML or attachments).
+     **/
+    public function testBoundaryNoTrailingEquals()
+    {
+        // Set up a multipart email (with HTML)
+        $this->mail->setHtmlText("<p>Test</p>");
+        $eml = $this->mail->getEml();
+        $boundary = $this->getBoundary($eml);
+
+        $this->assertNotEmpty($boundary, "No boundary found in multipart EML");
+        $this->assertNotEquals(
+            '=',
+            substr($boundary, -1),
+            "Boundary must not end with '=' (QP soft-break risk)"
+        );
     }
     // }}}
     // {{{ testWorwrap

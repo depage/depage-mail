@@ -81,8 +81,8 @@ class Mail
     {
         $this->sender = $sender;
         $this->returnPath = $sender;
-        $this->boundary = "depage-att=" . hash("sha1", date("r") . mt_rand()) . "=";
-        $this->boundary2 = "depage-mail=" . hash("sha1", date("r") . mt_rand()) . "=";
+        $this->boundary = "depage-att=" . hash("sha1", date("r") . mt_rand());
+        $this->boundary2 = "depage-mail=" . hash("sha1", date("r") . mt_rand());
     }
     // }}}
 
@@ -339,6 +339,16 @@ class Mail
             $headers .=
                 "Content-type: text/plain; charset={$this->encoding}{$this->eol}" .
                 "Content-transfer-encoding: quoted-printable";
+        } elseif (count($this->attachements) == 0 && !empty($this->htmlText)) {
+            // No attachments: use flat multipart/alternative (no multipart/mixed wrapper).
+            // Nested multipart/alternative inside multipart/mixed gets rewritten by
+            // some mail relays (e.g. Microsoft Exchange Online), breaking the MIME
+            // structure. A flat multipart/alternative is the correct structure per
+            // RFC 2046 §5.1.5 when there are only alternative representations of
+            // the same content and no independent parts.
+            $headers .=
+                "MIME-Version: 1.0{$this->eol}" .
+                "Content-Type: multipart/alternative; {$this->eol}\tboundary=\"{$this->boundary}\"{$this->eol}";
         } else {
             $headers .=
                 "MIME-Version: 1.0{$this->eol}" .
@@ -360,7 +370,33 @@ class Mail
 
         if (count($this->attachements) == 0 && empty($this->htmlText)) {
             $message .= $this->quotedPrintableEncode($this->wordwrap($this->text)) . $this->eol;
+        } elseif (count($this->attachements) == 0 && !empty($this->htmlText)) {
+            // Flat multipart/alternative: no attachments, just text + html alternatives.
+            // Uses $this->boundary directly (no nested multipart/mixed wrapper).
+            $message .=
+                _("This is a MIME encapsulated multipart message.") . $this->eol .
+                _("Please use a MIME-compliant e-mail program to open it.") . $this->eol . $this->eol;
+
+            $message .=
+                "--{$this->boundary}{$this->eol}" .
+                "Content-type: text/plain; charset=\"{$this->encoding}\"{$this->eol}" .
+                "Content-transfer-encoding: quoted-printable{$this->eol}{$this->eol}";
+            $message .= $this->quotedPrintableEncode($this->wordwrap($this->text));
+
+            $htmlText = str_replace("<title></title>", "<title>" . htmlspecialchars($this->subject) . "</title>", $this->htmlText);
+
+            if (!empty($this->trackerImage)) {
+                $htmlText = str_replace("</body>", $this->getTracker() . "</body>", $htmlText);
+            }
+
+            $message .= "{$this->eol}{$this->eol}";
+            $message .= "--{$this->boundary}{$this->eol}" .
+                "Content-type: text/html; charset=\"{$this->encoding}\"{$this->eol}" .
+                "Content-Transfer-encoding: quoted-printable{$this->eol}{$this->eol}";
+            $message .= $this->quotedPrintableEncode($this->wordwrap($htmlText)) . $this->eol;
+            $message .= "--{$this->boundary}--{$this->eol}";
         } else {
+            // Attachments present: use multipart/mixed wrapping multipart/alternative.
             $message .=
                 _("This is a MIME encapsulated multipart message.") . $this->eol .
                 _("Please use a MIME-compliant e-mail program to open it.") . $this->eol . $this->eol;
