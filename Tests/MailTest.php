@@ -44,7 +44,6 @@ class MailTestClass extends Mail
 }
 // }}}
 
-// {{{ MailTest
 /**
  * General tests for the mail class.
  *
