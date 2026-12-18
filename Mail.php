@@ -51,7 +51,7 @@ namespace Depage\Mail;
  */
 class Mail
 {
-    protected $version = "2.0.0";
+    protected $version = "2.0.1";
     protected $sender = "";
     protected $recipients = "";
     protected $cc = "";
@@ -83,6 +83,28 @@ class Mail
         $this->returnPath = $sender;
         $this->boundary = "depage-att=" . hash("sha1", date("r") . mt_rand());
         $this->boundary2 = "depage-mail=" . hash("sha1", date("r") . mt_rand());
+    }
+    // }}}
+
+    // {{{ __wakeup()
+    /**
+     * @brief Fixes boundaries after unserialization
+     *
+     * Older versions of this class appended a trailing "=" to boundary
+     * values. This creates a quoted-printable soft line break (=\r\n)
+     * at the end of every MIME boundary delimiter line, which can cause
+     * mail relays to corrupt the message structure.
+     *
+     * @return void
+     */
+    public function __wakeup()
+    {
+        if (substr($this->boundary, -1) === "=") {
+            $this->boundary = substr($this->boundary, 0, -1);
+        }
+        if (substr($this->boundary2, -1) === "=") {
+            $this->boundary2 = substr($this->boundary2, 0, -1);
+        }
     }
     // }}}
 

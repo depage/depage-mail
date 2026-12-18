@@ -390,6 +390,39 @@ class MailTest extends \PHPUnit\Framework\TestCase
         );
     }
     // }}}
+    // {{{ testWakeupStripsTrailingEquals()
+    /**
+     * @brief Verify that __wakeup strips trailing = from boundaries
+     *
+     * Old serialized data may contain boundaries with a trailing "=" that
+     * creates a QP soft line break. The __wakeup method must strip it.
+     **/
+    public function testWakeupStripsTrailingEquals()
+    {
+        // Create a fresh mail and manually set boundaries with trailing =
+        // (simulating old serialized data)
+        $mail = new \Depage\Mail\Mail("sender@domain.com");
+
+        $ref = new ReflectionClass($mail);
+        $bProp = $ref->getProperty("boundary");
+        $b2Prop = $ref->getProperty("boundary2");
+
+        $bProp->setValue($mail, "depage-att=abc123=");
+        $b2Prop->setValue($mail, "depage-mail=def456=");
+
+        // Serialize and unserialize to trigger __wakeup
+        $serialized = serialize($mail);
+        $unserialized = unserialize($serialized);
+
+        $boundary = $bProp->getValue($unserialized);
+        $boundary2 = $b2Prop->getValue($unserialized);
+
+        $this->assertNotEquals("=", substr($boundary, -1), "__wakeup must strip trailing '=' from boundary");
+        $this->assertNotEquals("=", substr($boundary2, -1), "__wakeup must strip trailing '=' from boundary2");
+        $this->assertStringContainsString("depage-att=", $boundary, "__wakeup must preserve '=' inside the prefix");
+        $this->assertStringContainsString("depage-mail=", $boundary2, "__wakeup must preserve '=' inside the prefix");
+    }
+    // }}}
     // {{{ testWorwrap
     public function testWordwrap()
     {
